@@ -1,0 +1,33 @@
+﻿# Unreal Engine üretilen klasörler
+Binaries/
+Build/
+DerivedDataCache/
+Intermediate/
+Saved/
+Plugins/*/Binaries/
+Plugins/*/Intermediate/
+
+# IDE
+.vs/
+.vscode/
+.idea/
+*.sln
+*.slnx
+*.suo
+*.opensdf
+*.sdf
+*.VC.db
+*.VC.opendb
+*.xcodeproj
+*.xcworkspace
+
+# Derleme çıktıları
+*.pdb
+*.exe
+*.dll
+*.lib
+
+# Diğer
+*.log
+Thumbs.db
+.DS_Store
