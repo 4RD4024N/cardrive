@@ -23,3 +23,23 @@ class CARDRIVE_API UCarDriveWheelRear : public UChaosVehicleWheel
 public:
 	UCarDriveWheelRear();
 };
+
+/** Arazi aracı ön tekerleği: büyük, uzun süspansiyonlu, motordan güç alır (4x4). */
+UCLASS()
+class CARDRIVE_API UCarDriveWheelOffroadFront : public UChaosVehicleWheel
+{
+	GENERATED_BODY()
+
+public:
+	UCarDriveWheelOffroadFront();
+};
+
+/** Arazi aracı arka tekerleği. */
+UCLASS()
+class CARDRIVE_API UCarDriveWheelOffroadRear : public UChaosVehicleWheel
+{
+	GENERATED_BODY()
+
+public:
+	UCarDriveWheelOffroadRear();
+};

@@ -1,12 +1,15 @@
 #include "CarDrivePawn.h"
 #include "CarDrive.h"
+#include "CarDriveEngineSoundComponent.h"
 #include "CarDriveWheels.h"
 
 #include "Camera/CameraComponent.h"
 #include "ChaosWheeledVehicleMovementComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
+#include "Engine/LocalPlayer.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/SpringArmComponent.h"
 #include "InputAction.h"
@@ -15,8 +18,48 @@
 
 ACarDrivePawn::ACarDrivePawn()
 {
+	PrimaryActorTick.bCanEverTick = true;
+
 	GetMesh()->SetSimulatePhysics(true);
 	GetMesh()->SetCollisionProfileName(FName("Vehicle"));
+
+	auto MakeVisualMesh = [this](const TCHAR* Name, FName Socket)
+	{
+		UStaticMeshComponent* Component = CreateDefaultSubobject<UStaticMeshComponent>(Name);
+		Component->SetupAttachment(GetMesh(), Socket);
+		Component->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Component->SetGenerateOverlapEvents(false);
+		return Component;
+	};
+
+	BodyMesh = MakeVisualMesh(TEXT("BodyMesh"), NAME_None);
+	GlassMesh = MakeVisualMesh(TEXT("GlassMesh"), NAME_None);
+	WheelMeshFL = MakeVisualMesh(TEXT("WheelMeshFL"), NAME_None);
+	WheelMeshFR = MakeVisualMesh(TEXT("WheelMeshFR"), NAME_None);
+	WheelMeshBL = MakeVisualMesh(TEXT("WheelMeshBL"), NAME_None);
+	WheelMeshBR = MakeVisualMesh(TEXT("WheelMeshBR"), NAME_None);
+	// SportsCar tekerlek kemikleri (sol: Y-90 R90, sağ: Y90 R-90) mesh'i yatırır; bu relatif dönüşler
+	// diski dik, jantı dışa bakacak şekilde çevirir (sol taraf ayrıca kendi dikey ekseninde 180°).
+	const FName SportsWheelBones[4] = { FName("Phys_Wheel_FL"), FName("Phys_Wheel_FR"), FName("Phys_Wheel_BL"), FName("Phys_Wheel_BR") };
+	SetupVisualWheels(SportsWheelBones,
+		(FQuat(FRotator(90.f, 0.f, -90.f)) * FQuat(FRotator(0.f, 180.f, 0.f))).Rotator(),
+		FRotator(-90.f, 0.f, 90.f));
+
+	DisplayName = NSLOCTEXT("CarDrive", "SportsCar", "Spor (V8 biturbo)");
+
+	EngineSound = CreateDefaultSubobject<UCarDriveEngineSoundComponent>(TEXT("EngineSound"));
+	EngineSound->SetupAttachment(GetMesh());
+	EngineSound->SampleBank = FName("Sports");
+	// Çapraz krank V8: belirgin gurlama, dolgun alt harmonikler
+	EngineSound->Profile.Cylinders = 8;
+	EngineSound->Profile.Lumpiness = 0.45f;
+	EngineSound->Profile.HarmonicDecay = 0.6f;
+	EngineSound->Profile.CombustionNoise = 0.12f;
+	EngineSound->Profile.Drive = 1.8f;
+	EngineSound->Profile.CutoffIdle = 700.f;
+	EngineSound->Profile.CutoffFull = 4200.f;
+	EngineSound->Profile.Turbo = 0.f;
+	EngineSound->Profile.Volume = 0.9f;
 
 	ChaseSpringArm = CreateDefaultSubobject<USpringArmComponent>(TEXT("ChaseSpringArm"));
 	ChaseSpringArm->SetupAttachment(GetMesh());
@@ -44,6 +87,7 @@ ACarDrivePawn::ACarDrivePawn()
 	Movement->ChassisHeight = 144.f;
 	Movement->DragCoefficient = 0.31f;
 	Movement->DownforceCoefficient = 0.3f;
+	Movement->bLegacyWheelFrictionPosition = true;
 
 	// Kemik isimleri Unreal Vehicle Template'teki araç iskeletiyle aynı; farklı bir mesh'te BP'den değiştir.
 	Movement->WheelSetups.SetNum(4);
@@ -78,6 +122,69 @@ ACarDrivePawn::ACarDrivePawn()
 
 	Movement->SteeringSetup.SteeringType = ESteeringType::Ackermann;
 	Movement->SteeringSetup.AngleRatio = 0.7f;
+}
+
+void ACarDrivePawn::SetupVisualWheels(const FName (&Sockets)[4], const FRotator& LeftRotation, const FRotator& RightRotation)
+{
+	UStaticMeshComponent* Wheels[4] = { WheelMeshFL, WheelMeshFR, WheelMeshBL, WheelMeshBR };
+	for (int32 i = 0; i < 4; ++i)
+	{
+		Wheels[i]->SetupAttachment(GetMesh(), Sockets[i]);
+		// Çift indeksler sol (FL, BL), tekler sağ (FR, BR)
+		Wheels[i]->SetRelativeRotation(i % 2 == 0 ? LeftRotation : RightRotation);
+	}
+}
+
+void ACarDrivePawn::SetupDrivetrain(float MaxTorque, float MaxRPM, float IdleRPM, std::initializer_list<FVector2f> TorqueCurve,
+	EVehicleDifferential Differential, float FrontRearSplit, float FinalRatio, float ShiftUpRPM, float ShiftDownRPM)
+{
+	UChaosWheeledVehicleMovementComponent* Movement = GetChaosMovement();
+	Movement->EngineSetup.MaxTorque = MaxTorque;
+	Movement->EngineSetup.MaxRPM = MaxRPM;
+	Movement->EngineSetup.EngineIdleRPM = IdleRPM;
+	FRichCurve* Curve = Movement->EngineSetup.TorqueCurve.GetRichCurve();
+	Curve->Reset();
+	for (const FVector2f& Point : TorqueCurve)
+	{
+		Curve->AddKey(Point.X, Point.Y);
+	}
+
+	Movement->DifferentialSetup.DifferentialType = Differential;
+	Movement->DifferentialSetup.FrontRearSplit = FrontRearSplit;
+
+	Movement->TransmissionSetup.FinalRatio = FinalRatio;
+	Movement->TransmissionSetup.ChangeUpRPM = ShiftUpRPM;
+	Movement->TransmissionSetup.ChangeDownRPM = ShiftDownRPM;
+}
+
+void ACarDrivePawn::SetupEngineSound(FName Bank, float SampleMaxRPMFraction, int32 Cylinders, float Lumpiness, float HarmonicDecay,
+	float CombustionNoise, float Drive, float CutoffIdle, float CutoffFull, float Turbo)
+{
+	EngineSound->SampleBank = Bank;
+	EngineSound->SampleMaxRPMFraction = SampleMaxRPMFraction;
+	FCarDriveEngineSoundProfile& Profile = EngineSound->Profile;
+	Profile.Cylinders = Cylinders;
+	Profile.Lumpiness = Lumpiness;
+	Profile.HarmonicDecay = HarmonicDecay;
+	Profile.CombustionNoise = CombustionNoise;
+	Profile.Drive = Drive;
+	Profile.CutoffIdle = CutoffIdle;
+	Profile.CutoffFull = CutoffFull;
+	Profile.Turbo = Turbo;
+}
+
+void ACarDrivePawn::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+
+	if (EngineSound)
+	{
+		UChaosWheeledVehicleMovementComponent* Movement = GetChaosMovement();
+		const float RPM = Movement->GetEngineRotationSpeed();
+		const float IdleRPM = Movement->EngineSetup.EngineIdleRPM;
+		const float MaxRPM = FMath::Max(IdleRPM + 1.f, Movement->GetEngineMaxRotationSpeed());
+		EngineSound->SetEngineState(RPM, (RPM - IdleRPM) / (MaxRPM - IdleRPM), Movement->GetThrottleInput(), MaxRPM);
+	}
 }
 
 UChaosWheeledVehicleMovementComponent* ACarDrivePawn::GetChaosMovement() const

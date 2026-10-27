@@ -1,0 +1,7 @@
+CompileFlags:
+  Add: [-Wno-unknown-warning-option, -Wno-unused-command-line-argument]
+
+Diagnostics:
+  # UE başlıklarında include-cleaner çok gürültülü
+  UnusedIncludes: None
+  MissingIncludes: None

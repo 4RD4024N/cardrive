@@ -20,6 +20,13 @@ Plugins/*/Intermediate/
 *.VC.opendb
 *.xcodeproj
 *.xcworkspace
+*.code-workspace
+compile_commands.json
+.cache/
+
+# Ses: ham indirmeler ve lisanssız (YouTube vb.) kayıtlar sadece yerelde
+Source/Audio/
+EngineAudio_Local/
 
 # Derleme çıktıları
 *.pdb

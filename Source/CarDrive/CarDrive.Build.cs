@@ -14,7 +14,16 @@ public class CarDrive : ModuleRules
 			"InputCore",
 			"EnhancedInput",
 			"ChaosVehicles",
-			"PhysicsCore"
+			"PhysicsCore",
+			"UMG",
+			"Slate",
+			"SlateCore",
+			"AudioMixer"
+		});
+
+		PrivateDependencyModuleNames.AddRange(new string[]
+		{
+			"RenderCore"
 		});
 	}
 }
